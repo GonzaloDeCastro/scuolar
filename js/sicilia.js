@@ -12,6 +12,7 @@ const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", s
 const GW = S.gw, GH = S.gh;
 const DIR_DX = [0, 0, -1, 1], DIR_DY = [1, -1, 0, 0];
 const rand = n => Math.floor(Math.random() * n);
+const KMF = 3.2 / S.kmTile;          // quanto è più grande la mappa rispetto alla prima versione (3,2 km per casella)
 
 // ------------------------------------------------------------ geografia
 const proj = (lon, lat) => ({ x: (lon - S.lon0) * S.kx, y: (S.lat1 - lat) * S.ky });   // in caselle
@@ -81,6 +82,7 @@ const provCentroid = RINGS.map(rs => {
 });
 // correzioni a mano per le etichette (il baricentro dei confini cade a volte sul capoluogo)
 const PROV_LABEL_SHIFT = { 0: [0.5, 2.5], 1: [-1, 2], 2: [-3, 1], 3: [0, -1.5], 4: [0.5, 2.5], 5: [0, -2.5], 6: [1, 1.5], 7: [1, -1], 8: [0, 2] };
+for (const k in PROV_LABEL_SHIFT) PROV_LABEL_SHIFT[k] = PROV_LABEL_SHIFT[k].map(v => v * KMF);
 const PROV_TINT = ['#c9dc8a', '#d8d48a', '#b9d68e', '#e2d08c', '#dccb86', '#d4cf84', '#d9d892', '#cfd890', '#c2d58c'];
 
 // ------------------------------------------------------------ stato
@@ -94,7 +96,9 @@ let cam = { x: center(START[0], START[1]).x, y: center(START[0], START[1]).y };
 let banner = null, bannerT = 0, groupProv = -2;
 let netStatus = 'Apro la stanza…', netOk = false;
 let soundHint = true;
-let schede = [];                 // schede aperte sulla LIM: { luogo, p, stato: 'domanda'|'giusto'|'chiusa', t }
+let tappa = null;                // domanda per tutta la classe: { luogo, by, order, ok: {slot: true}, stato: 'domanda'|'svelata', t }
+let info = null;                 // scheda solo da leggere (luogo già visitato): { luogo, p, t }
+let tappe = 0;                   // quante tappe ha fatto la classe (per far girare i ruoli)
 let confetti = [];
 let overlay = stato.missione ? null : 'missioni';     // 'missioni' | 'compiuta' | 'reset' | null
 let viaggio = null;              // traghetto in corso { dest, t, by }
@@ -113,7 +117,7 @@ function newPlayer(slot, cid, name, starter, conn) {
         dir: 0, dogDir: 1, frame: 0, dogFrame: 0,
         moving: false, moveT: 0, stepLen: 16, dx: 0, dy: 0, turnDelay: 0, leashT: 0,
         want: -1, run: false, connected: true, lastSeen: performance.now(),
-        bubble: null, joinFx: 40, near: null, busy: false, stamps: 0,
+        bubble: null, joinFx: 40, near: null, busy: false, members: [],
     };
 }
 function freeStart() {
@@ -158,7 +162,7 @@ const sqName = p => 'Squadra ' + PASEO.COLORS[p.slot].name;
 
 const savedRoster = (() => { try { return JSON.parse(sessionStorage.getItem('esploratori-squadre')) || []; } catch (e) { return []; } })();
 setInterval(() => {
-    const list = players.filter(Boolean).map(p => ({ cid: p.cid, slot: p.slot, tx: p.tx, ty: p.ty, stamps: p.stamps }));
+    const list = players.filter(Boolean).map(p => ({ cid: p.cid, slot: p.slot, tx: p.tx, ty: p.ty }));
     for (const r of savedRoster) if (!list.some(l => l.cid === r.cid || l.slot === r.slot)) list.push(r);
     try { sessionStorage.setItem('esploratori-squadre', JSON.stringify(list.slice(0, 8))); } catch (e) { /* niente */ }
 }, 1000);
@@ -183,11 +187,12 @@ function onMessage(conn, d) {
     }
     case 'join': {
         const name = String(d.name || '').replace(/\s+/g, ' ').trim().slice(0, 14);
+        const members = (Array.isArray(d.members) ? d.members : []).map(m => String(m || '').replace(/\s+/g, ' ').trim().slice(0, 12)).filter(Boolean).slice(0, 6);
         const starter = PASEO.STARTERS.includes(d.starter) ? d.starter : 10;
         const old = players.find(q => q && q.cid === d.cid);
         if (old) {
             if (old.conn && old.conn !== conn) { try { old.conn.close(); } catch (e) { /* niente */ } }
-            Object.assign(old, { conn, connected: true, lastSeen: performance.now(), name: name || old.name, starter, want: -1, busy: false });
+            Object.assign(old, { conn, connected: true, lastSeen: performance.now(), name: name || old.name, starter, want: -1, busy: false, members });
             p = old;
         } else {
             const prev = savedRoster.find(r => r.cid === d.cid);
@@ -195,8 +200,8 @@ function onMessage(conn, d) {
             if (slot < 0) { conn.send({ t: 'full' }); return; }
             p = players[slot] = newPlayer(slot, d.cid, name, starter, conn);
             if (!p.name) p.name = sqName(p);
+            p.members = members;
             if (prev) {
-                p.stamps = prev.stamps || 0;
                 if (land(prev.tx, prev.ty) && leashOk(p, prev.tx, prev.ty)) {
                     p.tx = p.dogTx = p.dogFromX = prev.tx; p.ty = p.dogTy = p.dogFromY = prev.ty;
                     p.pos = center(p.tx, p.ty); p.dogPos = center(p.tx, p.ty);
@@ -205,15 +210,16 @@ function onMessage(conn, d) {
             Snd.sfx('caught');
             say(p, 'Ciao!', 120);
         }
-        conn.send({ t: 'welcome', slot: p.slot, color: PASEO.COLORS[p.slot].name, name: p.name, starter: p.starter, stamps: p.stamps, missione: missioneInfo() });
+        conn.send({ t: 'welcome', slot: p.slot, color: PASEO.COLORS[p.slot].name, name: p.name, starter: p.starter, missione: missioneInfo(), ruolo: ruoli(p).guida });
+        if (tappa && tappa.stato === 'domanda') sendTappa(p);
         break;
     }
     case 'dir': if (p && !p.busy) p.want = (d.d >= 0 && d.d <= 3) ? d.d : -1; break;
     case 'run': if (p) p.run = !!d.on; break;
-    case 'a': if (p) { const l = nearestPlace(p, 1.6); if (l) openCard(p, l); else say(p, 'Ehi!', 60); } break;
+    case 'a': if (p && !tappa) { const l = nearestPlace(p, 1.6); if (l) arrive(p, l, true); else say(p, 'Ehi!', 60); } break;
     case 'emote': if (p && d.e >= 0 && d.e < PASEO.EMOTES.length) { say(p, PASEO.EMOTES[d.e], 110); Snd.sfx('cursor'); } break;
     case 'risposta': if (p) answer(p, d.id, d.k); break;
-    case 'chiudi': if (p) closeCard(p); break;
+    case 'chiudi': if (p) p.busy = false; break;
     case 'traghetto': if (p) startFerry(p, d.dest); break;
     case 'bye': if (p) removePlayer(p); break;
     }
@@ -221,7 +227,8 @@ function onMessage(conn, d) {
 function removePlayer(p) {
     if (p.conn) { try { p.conn.close(); } catch (e) { /* niente */ } }
     players[p.slot] = null;
-    schede = schede.filter(s => s.p !== p);
+    if (info && info.p === p) info = null;
+    checkTappa();
     Snd.sfx('back');
 }
 function missioneInfo() {
@@ -231,61 +238,99 @@ function missioneInfo() {
     return { titolo: m.titolo, icona: m.icona, fatti: ids.filter(timbrato).length, totale: ids.length };
 }
 
-// ------------------------------------------------------------ schede e domande
+// ------------------------------------------------------------ tappe: la domanda arriva a TUTTE le squadre
 function shuffle(a) { const b = a.slice(); for (let i = b.length - 1; i > 0; i--) { const j = rand(i + 1); [b[i], b[j]] = [b[j], b[i]]; } return b; }
 
-function openCard(p, l) {
-    p.busy = true; p.want = -1;
+// ruoli che girano a ogni tappa: chi guida, chi legge ad alta voce, chi tocca la risposta
+function ruoli(p) {
+    const m = p.members;
+    if (!m.length) return { guida: '', lettore: '', esperto: '' };
+    const k = (tappe + p.slot) % m.length;
+    return { guida: m[k], lettore: m[(k + 1) % m.length], esperto: m[(k + 2) % m.length] };
+}
+const attive = () => players.filter(p => p && p.connected);
+
+// una squadra arriva in un luogo: se non ha ancora il timbro, parte la tappa per tutta la classe
+function arrive(p, l, forced = false) {
     p.near = l.id;
-    const order = shuffle([0, 1, 2]);
-    p.card = { id: l.id, order };
-    schede = schede.filter(s => s.p !== p);
-    schede.push({ luogo: l, p, stato: 'domanda', t: 0 });
-    Snd.sfx('ok');
+    if (tappa || viaggio) return;
+    if (!timbrato(l.id)) startTappa(p, l);
+    else if (forced || (l.traghetto || []).length) showInfo(p, l);
+}
+function startTappa(p, l) {
+    tappe++;
+    tappa = { luogo: l, by: p, order: shuffle([0, 1, 2]), ok: {}, tries: {}, stato: 'domanda', t: 0 };
+    for (const q of players) if (q) { q.want = -1; q.busy = true; }
+    Snd.sfx('encounter');
     say(p, '📍', 90);
-    send(p, {
+    for (const q of players) if (q) sendTappa(q);
+}
+function sendTappa(q) {
+    const l = tappa.luogo, r = ruoli(q), rb = ruoli(tappa.by);
+    send(q, {
         t: 'scheda', id: l.id, nome: l.nome, testo: l.testo, domanda: l.domanda,
-        risposte: order.map(i => l.risposte[i]), timbrato: timbrato(l.id),
-        traghetti: (l.traghetto || []).map(id => ({ id, nome: LUOGO[id].nome })),
+        risposte: tappa.order.map(i => l.risposte[i]), tappa: true,
+        arrivata: sqName(tappa.by), legge: rb.lettore ? rb.lettore + ' (' + sqName(tappa.by) + ')' : 'qualcuno della ' + sqName(tappa.by), esperto: r.esperto || 'chi volete voi', ok: !!tappa.ok[q.slot],
         missione: missioneLuoghi().includes(l.id),
     });
 }
+function showInfo(p, l) {
+    info = { luogo: l, p, t: 0 };
+    p.busy = true; p.want = -1;
+    Snd.sfx('ok');
+    send(p, {
+        t: 'scheda', id: l.id, nome: l.nome, testo: l.testo, info: true, timbrato: true,
+        traghetti: (l.traghetto || []).map(id => ({ id, nome: LUOGO[id].nome })),
+    });
+}
 function answer(p, id, k) {
-    if (!p.card || p.card.id !== id) return;
-    const l = LUOGO[id];
-    const ok = p.card.order[k] === 0;
-    if (!ok) { Snd.sfx('bump'); send(p, { t: 'esito', ok: false, k, aiuto: l.aiuto }); return; }
-    const nuovo = !timbrato(id);
-    if (nuovo) {
-        stato.timbri[id] = { squadra: PASEO.COLORS[p.slot].name, quando: Date.now() };
-        salvaStato();
-        p.stamps++;
-    }
-    const sc = schede.find(s => s.p === p && s.luogo === l);
-    if (sc) { sc.stato = 'giusto'; sc.t = 0; sc.nuovo = nuovo; }
-    Snd.sfx(nuovo ? 'win' : 'caught');
-    burst(l, PASEO.COLORS[p.slot].css, nuovo ? 70 : 30);
-    say(p, nuovo ? 'Timbro!' : 'Giusto!', 120);
-    send(p, { t: 'esito', ok: true, k, nuovo, stamps: p.stamps });
+    if (!tappa || tappa.stato !== 'domanda' || tappa.luogo.id !== id || tappa.ok[p.slot]) return;
+    const l = tappa.luogo;
+    tappa.tries[p.slot] = (tappa.tries[p.slot] || 0) + 1;
+    if (tappa.order[k] !== 0) { Snd.sfx('bump'); send(p, { t: 'esito', ok: false, k, aiuto: l.aiuto }); return; }
+    tappa.ok[p.slot] = true;
+    Snd.sfx('caught');
+    say(p, '✓', 100);
+    send(p, { t: 'esito', ok: true, k });
+    checkTappa();
+}
+// quando tutte le squadre collegate hanno risposto giusto, si svela
+function checkTappa() {
+    if (!tappa || tappa.stato !== 'domanda') return;
+    const a = attive();
+    if (a.length && a.every(p => tappa.ok[p.slot])) setTimeout(() => reveal(), 1200);
+}
+function reveal() {
+    if (!tappa || tappa.stato !== 'domanda') return;
+    const l = tappa.luogo;
+    tappa.stato = 'svelata'; tappa.t = 0;
+    const nuovo = !timbrato(l.id);
+    if (nuovo) { stato.timbri[l.id] = { squadra: PASEO.COLORS[tappa.by.slot].name, quando: Date.now() }; salvaStato(); }
+    Snd.sfx('win');
+    burst(l, PASEO.COLORS[tappa.by.slot].css, 90);
+    sendAll({ t: 'svelata', id: l.id, giusta: l.risposte[0], nuovo });
     sendAll({ t: 'missione', missione: missioneInfo() });
-    // missione compiuta?
     const ids = missioneLuoghi();
-    if (nuovo && ids.includes(id) && ids.every(timbrato) && missione() && missione().luoghi) {
-        setTimeout(() => { overlay = 'compiuta'; Snd.sfx('win'); for (let i = 0; i < 4; i++) setTimeout(() => burstScreen(), i * 400); sendAll({ t: 'msg', who: '', text: '🏆 Missione compiuta! Guardate la lavagna.' }); }, 1800);
+    if (nuovo && ids.includes(l.id) && ids.every(timbrato) && missione() && missione().luoghi) {
+        setTimeout(() => { overlay = 'compiuta'; Snd.sfx('win'); for (let i = 0; i < 4; i++) setTimeout(() => burstScreen(), i * 400); sendAll({ t: 'msg', who: '', text: '🏆 Missione compiuta! Guardate la lavagna.' }); }, 2500);
     }
 }
-function closeCard(p) {
-    p.busy = false; p.card = null;
-    const sc = schede.find(s => s.p === p);
-    if (sc && sc.stato === 'domanda') { sc.stato = 'chiusa'; sc.t = 0; }
+function endTappa() {
+    const l = tappa.luogo, by = tappa.by;
+    tappa = null;
+    for (const q of players) if (q) { q.busy = false; }
+    sendAll({ t: 'fine', ruolo: null });
+    for (const q of players) if (q) send(q, { t: 'ruolo', guida: ruoli(q).guida });
+    // se dal luogo si prende il traghetto, la squadra arrivata può sceglierlo
+    if (by && players[by.slot] === by && (l.traghetto || []).length) showInfo(by, l);
 }
 
 // ------------------------------------------------------------ traghetto: tutto il gruppo sale a bordo
 function startFerry(p, destId) {
-    const from = p.card ? LUOGO[p.card.id] : null;
+    const from = info && info.p === p ? info.luogo : null;
     const dest = LUOGO[destId];
-    if (!dest || viaggio || !from || !(from.traghetto || []).includes(destId)) return;
-    closeCard(p);
+    if (!dest || viaggio || tappa || !from || !(from.traghetto || []).includes(destId)) return;
+    info = null; p.busy = false;
     viaggio = { dest, from, t: 0, by: p };
     Snd.sfx('door');
     sendAll({ t: 'msg', who: '⛴ Traghetto', text: `${sqName(p)} vi porta tutti a ${dest.nome}!` });
@@ -307,7 +352,7 @@ function arriveFerry() {
     groupProv = -2;
     // la squadra che ha preso il traghetto scopre subito il luogo d'arrivo
     const by = viaggio.by;
-    if (by && players[by.slot] === by) setTimeout(() => openCard(by, d), 1300);
+    if (by && players[by.slot] === by) setTimeout(() => { if (!tappa) arrive(by, d, true); }, 1300);
 }
 
 // ------------------------------------------------------------ movimento
@@ -339,6 +384,7 @@ function stepPlayer(p) {
     if (p.joinFx > 0) p.joinFx--;
     if (p.bubble && --p.bubble.t <= 0) p.bubble = null;
     if (viaggio) return;
+    if (!p.moving && tappa) return;
     if (!p.moving) {
         const want = p.connected && !p.busy ? p.want : -1;
         if (want >= 0) {
@@ -348,7 +394,7 @@ function stepPlayer(p) {
                 p.dx = DIR_DX[p.dir]; p.dy = DIR_DY[p.dir];
                 const nx = p.tx + p.dx, ny = p.ty + p.dy;
                 if (land(nx, ny) && leashOk(p, nx, ny)) {
-                    p.moving = true; p.moveT = 0; p.stepLen = p.run ? 8 : 14;
+                    p.moving = true; p.moveT = 0; p.stepLen = p.run ? 6 : 11;
                     p.dogFromX = p.dogTx; p.dogFromY = p.dogTy;
                     const ddx = p.tx - p.dogTx, ddy = p.ty - p.dogTy;
                     if (ddy > 0) p.dogDir = 0; else if (ddy < 0) p.dogDir = 1; else if (ddx < 0) p.dogDir = 2; else if (ddx > 0) p.dogDir = 3;
@@ -374,7 +420,7 @@ function stepPlayer(p) {
             p.tx += p.dx; p.ty += p.dy;
             p.moving = false; p.pos = center(p.tx, p.ty); p.frame = 0; p.dogFrame = 0;
             const l = nearestPlace(p, 1.6);
-            if (l && l.id !== p.near) openCard(p, l);
+            if (l && l.id !== p.near) arrive(p, l);
             else if (!l) p.near = null;
         }
     }
@@ -388,8 +434,8 @@ function update() {
         if (viaggio.t === 70) arriveFerry();
         if (viaggio.t >= 140) viaggio = null;
     }
-    for (const s of schede) s.t++;
-    schede = schede.filter(s => !((s.stato === 'giusto' && s.t > 420) || (s.stato === 'chiusa' && s.t > 200)));
+    if (tappa) { tappa.t++; if (tappa.stato === 'svelata' && tappa.t > 330) endTappa(); }
+    if (info) { info.t++; if (info.t > 600 || !info.p.busy) info = null; }
     for (const c of confetti) { c.x += c.vx; c.y += c.vy; c.vy += 0.12; c.vx *= 0.99; c.r += c.vr; c.life--; }
     confetti = confetti.filter(c => c.life > 0);
 
@@ -441,20 +487,20 @@ const DECOR = [];          // decorazioni statiche in caselle: { k, x, y, s }
         else if (rl.tipo === 'colline') along(rl.pts, 0.8, (x, y) => { DECOR.push({ k: 'hill', x: x + (r() - 0.5) * 0.8, y: y + (r() - 0.5) * 0.8, s: 0.7 + r() * 0.4 }); });
         else for (const [lo, la] of rl.pts) {
             const c = proj(lo, la);
-            for (let i = 0; i < 7; i++) {
-                const x = c.x + (r() - 0.5) * 2.4, y = c.y + (r() - 0.5) * 1.6;
+            for (let i = 0; i < 11; i++) {
+                const x = c.x + (r() - 0.5) * 2.4 * KMF, y = c.y + (r() - 0.5) * 1.6 * KMF;
                 if (inLand(x, y)) DECOR.push({ k: rl.tipo, x, y, s: 0.8 + r() * 0.4 });
             }
         }
     }
     // alberi sparsi e paesini qua e là, per dare vita alla campagna
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < Math.round(260 * KMF * KMF); i++) {
         const x = r() * GW, y = r() * GH;
         if (inLand(x, y) && inLand(x + 0.4, y) && inLand(x - 0.4, y)) DECOR.push({ k: r() < 0.82 ? 'tree' : 'village', x, y, s: 0.7 + r() * 0.5 });
     }
     DECOR.sort((a, b) => a.y - b.y);
 })();
-const ETNA = proj(14.995, 37.751);
+const ETNA = proj(14.995, 37.751), ETNA_K = 1.7;
 
 let treeArt = null, peakArt = null;
 function decorArt() {
@@ -506,7 +552,7 @@ function drawDecor(c, d) {
 }
 function drawEtnaCone(c) {
     const { x, y } = ETNA;
-    c.save(); c.translate(x, y + 0.6);
+    c.save(); c.translate(x, y + 0.6); c.scale(ETNA_K, ETNA_K);
     c.beginPath(); c.ellipse(0, 0.3, 2.6, 0.7, 0, 0, Math.PI * 2); c.fillStyle = 'rgba(60,40,30,0.25)'; c.fill();
     c.beginPath(); c.moveTo(-2.5, 0.3); c.quadraticCurveTo(-0.9, -0.8, -0.35, -2.1); c.lineTo(0.35, -2.1); c.quadraticCurveTo(0.9, -0.8, 2.5, 0.3); c.closePath();
     const g = c.createLinearGradient(0, -2.1, 0, 0.3); g.addColorStop(0, '#5a4a48'); g.addColorStop(1, '#7a6a52');
@@ -573,16 +619,16 @@ function renderChunk(cx, cy) {
     // decorazioni (anche quelle a cavallo dei blocchi)
     const x0 = cx * CH / T - 2, x1 = (cx + 1) * CH / T + 2, y0 = cy * CH / T - 1, y1 = (cy + 1) * CH / T + 3;
     for (const d of DECOR) if (d.x > x0 && d.x < x1 && d.y > y0 && d.y < y1) drawDecor(c, d);
-    if (ETNA.x > x0 - 2 && ETNA.x < x1 + 2 && ETNA.y > y0 - 2 && ETNA.y < y1 + 2) drawEtnaCone(c);
+    if (ETNA.x > x0 - 5 && ETNA.x < x1 + 5 && ETNA.y > y0 - 2 && ETNA.y < y1 + 5) drawEtnaCone(c);
     // nomi delle province e dei mari, grandi e tenui
     c.textAlign = 'center'; c.textBaseline = 'middle';
     S.provinces.forEach((p, i) => {
         const cc = provCentroid[i], sh = PROV_LABEL_SHIFT[i] || [0, 0];
-        c.font = `900 0.62px ${FONT}`;
+        c.font = `900 ${0.62 * KMF}px ${FONT}`;
         c.fillStyle = 'rgba(90,60,30,0.28)';
         c.fillText(p.name.toUpperCase(), cc.x + sh[0], cc.y + sh[1]);
     });
-    c.font = `italic 900 0.75px ${FONT}`;
+    c.font = `italic 900 ${0.75 * KMF}px ${FONT}`;
     for (const m of MARI) {
         const p = proj(m.lon, m.lat);
         c.fillStyle = 'rgba(255,255,255,0.45)';
@@ -602,114 +648,17 @@ function getChunk(cx, cy) {
     return cv;
 }
 
-// ------------------------------------------------------------ icone dei luoghi (in pixel, base al centro in basso)
-const iconCache = new Map();
-function placeIcon(kind) {
-    if (iconCache.has(kind)) return iconCache.get(kind);
-    const cv = mkCanvas(110, 100), c = cv.getContext('2d');
-    c.translate(55, 88);
-    c.lineJoin = 'round'; c.lineCap = 'round';
-    c.globalAlpha = 0.25; ell(c, 0, 0, 38, 9, '#000', 0, 0); c.globalAlpha = 1;
-    const house = (x, y, w, h, roof) => {
-        c.fillStyle = '#f6ecd8'; c.fillRect(x, y - h, w, h); c.lineWidth = 2.5; c.strokeStyle = OL; c.strokeRect(x, y - h, w, h);
-        poly(c, [[x - 3, y - h], [x + w / 2, y - h - w * 0.45], [x + w + 3, y - h]], roof, 2.5);
-        c.fillStyle = '#5a7ab0'; c.fillRect(x + w / 2 - 3, y - h / 2 - 3, 6, 6);
-    };
-    switch (kind) {
-    case 'capoluogo':
-        house(-34, -2, 20, 18, '#c8603a'); house(14, -2, 20, 20, '#b85232');
-        c.fillStyle = '#f2e4c4'; c.fillRect(-14, -34, 28, 32); c.lineWidth = 2.5; c.strokeStyle = OL; c.strokeRect(-14, -34, 28, 32);
-        c.beginPath(); c.arc(0, -34, 13, Math.PI, 0); c.closePath(); c.fillStyle = '#d4a03a'; c.fill(); c.stroke();
-        line(c, [[0, -47], [0, -56]], OL, 3); line(c, [[-4, -52], [4, -52]], OL, 3);
-        c.fillStyle = '#7a4a2a'; c.fillRect(-5, -14, 10, 12);
-        break;
-    case 'tempio': case 'teatro':
-        if (kind === 'tempio') {
-            poly(c, [[-40, -4], [40, -4], [40, 2], [-40, 2]], '#e8d8b0', 2.5);
-            for (let i = 0; i < 6; i++) { c.fillStyle = '#f4e8c8'; c.fillRect(-34 + i * 13, -36, 7, 32); c.lineWidth = 2; c.strokeStyle = OL; c.strokeRect(-34 + i * 13, -36, 7, 32); }
-            poly(c, [[-40, -36], [40, -36], [40, -42], [-40, -42]], '#e8d8b0', 2.5);
-            poly(c, [[-42, -42], [0, -60], [42, -42]], '#d8c498', 2.5);
-        } else {
-            for (let i = 0; i < 4; i++) {
-                c.beginPath(); c.ellipse(0, -6 - i * 6, 42 - i * 4, 22 - i * 3, 0, Math.PI, 0);
-                c.lineWidth = 6; c.strokeStyle = OL; c.stroke(); c.lineWidth = 3.5; c.strokeStyle = i % 2 ? '#e8d8b0' : '#d8c498'; c.stroke();
-            }
-            poly(c, [[-30, -2], [30, -2], [30, 2], [-30, 2]], '#c8b088', 2);
-            for (let i = 0; i < 3; i++) { c.fillStyle = '#f4e8c8'; c.fillRect(-20 + i * 18, -18, 5, 16); c.lineWidth = 1.5; c.strokeStyle = OL; c.strokeRect(-20 + i * 18, -18, 5, 16); }
-        }
-        break;
-    case 'porto':
-        c.beginPath(); c.ellipse(0, -6, 40, 10, 0, 0, Math.PI * 2); c.fillStyle = '#5aaee8'; c.fill();
-        poly(c, [[-26, -12], [22, -12], [16, -2], [-20, -2]], '#ffffff', 2.5);
-        c.fillStyle = '#e0443c'; c.fillRect(-24, -12, 46, 3);
-        line(c, [[-2, -12], [-2, -48]], OL, 3);
-        poly(c, [[0, -46], [22, -18], [0, -18]], '#fff8e0', 2);
-        poly(c, [[-4, -44], [-22, -20], [-4, -20]], '#f0e4c0', 2);
-        break;
-    case 'faro':
-        c.beginPath(); c.ellipse(0, -2, 30, 8, 0, 0, Math.PI * 2); c.fillStyle = '#9a8a78'; c.fill(); c.lineWidth = 2; c.strokeStyle = OL; c.stroke();
-        poly(c, [[-10, -4], [10, -4], [6, -52], [-6, -52]], '#ffffff', 2.5);
-        c.fillStyle = '#e0443c'; c.fillRect(-9, -20, 18, 8); c.fillRect(-7.5, -38, 15, 8);
-        c.fillStyle = '#ffe680'; c.fillRect(-7, -62, 14, 10); c.lineWidth = 2.5; c.strokeStyle = OL; c.strokeRect(-7, -62, 14, 10);
-        poly(c, [[-10, -62], [0, -72], [10, -62]], '#e0443c', 2.5);
-        break;
-    case 'chiesa':
-        c.fillStyle = '#ecd8a8'; c.fillRect(-22, -36, 44, 34); c.lineWidth = 2.5; c.strokeStyle = OL; c.strokeRect(-22, -36, 44, 34);
-        for (const k of [-1, 1]) {
-            c.fillStyle = '#e4cc98'; c.fillRect(k * 22 - (k > 0 ? 0 : 14), -56, 14, 54); c.strokeRect(k * 22 - (k > 0 ? 0 : 14), -56, 14, 54);
-            poly(c, [[k * 22 - (k > 0 ? 0 : 14) - 2, -56], [k * 22 + (k > 0 ? 7 : -7), -66], [k * 22 + (k > 0 ? 16 : -16), -56]], '#c8603a', 2);
-        }
-        c.beginPath(); c.arc(0, -16, 8, Math.PI, 0); c.lineTo(8, -2); c.lineTo(-8, -2); c.closePath(); c.fillStyle = '#6a3a22'; c.fill(); c.stroke();
-        c.beginPath(); c.arc(0, -28, 5, 0, Math.PI * 2); c.fillStyle = '#f0c040'; c.fill(); c.stroke();
-        break;
-    case 'mosaico':
-        c.fillStyle = '#f2e4c4'; c.fillRect(-36, -30, 72, 28); c.lineWidth = 2.5; c.strokeStyle = OL; c.strokeRect(-36, -30, 72, 28);
-        poly(c, [[-40, -30], [0, -44], [40, -30]], '#c8603a', 2.5);
-        { const cols = ['#e0443c', '#3f8fe0', '#f0b020', '#3fa84a']; for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) { c.fillStyle = cols[(i + j) % 4]; c.fillRect(-26 + i * 14, -24 + j * 10, 9, 7); } }
-        break;
-    case 'vulcano':
-        poly(c, [[-38, 0], [-10, -46], [10, -46], [38, 0]], '#6a5a52', 2.5);
-        poly(c, [[-10, -46], [10, -46], [5, -40], [-5, -40]], '#3a2a28', 0);
-        line(c, [[2, -44], [10, -20], [6, -4]], '#ff6a2a', 4);
-        break;
-    case 'monte':
-        poly(c, [[-40, 0], [-8, -54], [24, 0]], '#7a8a6a', 2.5);
-        poly(c, [[-8, -54], [-18, -38], [-12, -40], [-6, -34], [0, -40]], '#ffffff', 0);
-        poly(c, [[-4, 0], [18, -34], [42, 0]], '#8a9a72', 2.5);
-        break;
-    case 'bosco':
-        for (const [x, y, r] of [[-22, -10, 14], [20, -10, 14], [0, -16, 18]]) {
-            line(c, [[x, y + 8], [x, y + 14]], '#6a4a2a', 5);
-            ell(c, x, y - r * 0.4, r, r * 1.1, '#3f8a3c', 0, 2.5);
-            ell(c, x - r * 0.3, y - r * 0.7, r * 0.35, r * 0.3, '#6abf5a', 0, 0);
-        }
-        break;
-    case 'mulino':
-        for (let i = 0; i < 3; i++) poly(c, [[16 + i * 8, -2], [22 + i * 8, -14], [28 + i * 8, -2]], '#ffffff', 2);
-        poly(c, [[-26, -2], [-6, -2], [-10, -36], [-22, -36]], '#f2e4c4', 2.5);
-        poly(c, [[-24, -36], [-16, -46], [-8, -36]], '#c8603a', 2.5);
-        for (let k = 0; k < 4; k++) {
-            const a = k * Math.PI / 2 + 0.4;
-            line(c, [[-16, -38], [-16 + Math.cos(a) * 24, -38 + Math.sin(a) * 24]], OL, 5);
-            line(c, [[-16, -38], [-16 + Math.cos(a) * 22, -38 + Math.sin(a) * 22]], '#f8f4ea', 2.5);
-        }
-        break;
-    case 'agrumi':
-        for (const [x, y] of [[-20, -8], [18, -8], [0, -14]]) {
-            line(c, [[x, y + 6], [x, y + 10]], '#6a4a2a', 5);
-            ell(c, x, y - 10, 15, 14, '#3f7f34', 0, 2.5);
-            for (let k = 0; k < 4; k++) ell(c, x + Math.cos(k * 1.7) * 8, y - 10 + Math.sin(k * 1.7) * 7, 3.5, 3.5, '#ff8a1e', 0, 1.5);
-        }
-        break;
-    case 'lago':
-        c.beginPath(); c.ellipse(0, -10, 38, 14, 0, 0, Math.PI * 2); c.fillStyle = '#5aaee8'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = OL; c.stroke();
-        c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-14, -12); c.lineTo(-4, -12); c.moveTo(6, -6); c.lineTo(16, -6); c.stroke();
-        for (const x of [-34, 30]) { line(c, [[x, -10], [x, -30]], '#4a8a3a', 2.5); ell(c, x, -30, 2.5, 6, '#8a5a2a', 0, 1); }
-        break;
-    }
-    iconCache.set(kind, cv);
+// ------------------------------------------------------------ monumenti (disegnati in monumenti.js, qui messi in memoria)
+const monCache = new Map();
+function monSprite(id) {
+    if (monCache.has(id)) return monCache.get(id);
+    const cv = mkCanvas(MON_W, MON_H), c = cv.getContext('2d');
+    c.translate(MON_BX, MON_BY); c.lineJoin = 'round'; c.lineCap = 'round';
+    (MONUMENTI[id] || (() => {}))(c);
+    monCache.set(id, cv);
     return cv;
 }
+const MON_K = 0.82;     // grandezza dei monumenti sulla mappa
 // timbro dorato su un luogo già conquistato
 function drawStamp(x, y, col) {
     ctx.save(); ctx.translate(x, y); ctx.rotate(-0.25);
@@ -769,7 +718,7 @@ function drawWorld() {
     const cx0 = Math.floor(-ox / CH), cx1 = Math.floor((W - ox) / CH), cy0 = Math.floor(-oy / CH), cy1 = Math.floor((H - oy) / CH);
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) ctx.drawImage(getChunk(cx, cy), cx * CH, cy * CH);
 
-    const vis = (x, y, m = 120) => x + ox > -m && x + ox < W + m && y + oy > -m && y + oy < H + m;
+    const vis = (x, y, m = 200) => x + ox > -m && x + ox < W + m && y + oy > -m && y + oy < H + m;
     const targets = new Set(missioneLuoghi());
     const objs = [];
     for (const l of LUOGHI) {
@@ -789,13 +738,13 @@ function drawWorld() {
             if (targets.has(l.id) && !timbrato(l.id) && missione() && missione().luoghi) {
                 const pulse = 0.5 + 0.5 * Math.sin(frameCount / 12);
                 ctx.save(); ctx.globalAlpha = 0.35 + pulse * 0.35;
-                ctx.beginPath(); ctx.ellipse(c.x, c.y + 18, 46 + pulse * 6, 15 + pulse * 2, 0, 0, Math.PI * 2);
+                ctx.beginPath(); ctx.ellipse(c.x, c.y + 22, 74 + pulse * 8, 22 + pulse * 3, 0, 0, Math.PI * 2);
                 ctx.lineWidth = 5; ctx.strokeStyle = '#ffd84a'; ctx.stroke(); ctx.restore();
             }
-            ctx.drawImage(placeIcon(l.icona), c.x - 55, c.y + 20 - 88);
+            if (l.id !== 'etna') ctx.drawImage(monSprite(l.id), c.x - MON_BX * MON_K, c.y + 22 - MON_BY * MON_K, MON_W * MON_K, MON_H * MON_K);
             if (timbrato(l.id)) {
                 const col = (PASEO.COLORS.find(k => k.name === stato.timbri[l.id].squadra) || {}).css;
-                drawStamp(c.x + 34, c.y - 44, col);
+                drawStamp(c.x + 62, c.y - 80, col);
             }
             continue;
         }
@@ -808,7 +757,7 @@ function drawWorld() {
         ctx.globalAlpha = 1;
     }
     // fumo dell'Etna
-    const e = { x: ETNA.x * T, y: (ETNA.y + 0.6 - 2.1) * T };
+    const e = { x: ETNA.x * T, y: (ETNA.y + 0.6 - 2.1 * ETNA_K) * T };
     if (vis(e.x, e.y, 300)) {
         for (let i = 0; i < 7; i++) {
             const ph = ((frameCount * 0.6 + i * 40) % 280) / 280;
@@ -821,10 +770,11 @@ function drawWorld() {
     for (const l of LUOGHI) {
         const c = center(l.tx, l.ty);
         if (!vis(c.x, c.y)) continue;
-        if (l.capoluogo) outlined(l.nome.toUpperCase(), c.x, c.y + 44, 19, '#ffffff');
-        else outlined(l.nome, c.x, c.y + 42, 16, '#fff4d8', 'center', 'bold');
+        if (l.id === 'etna') continue;
+        if (l.capoluogo) outlined(l.nome.toUpperCase(), c.x, c.y + 48, 22, '#ffffff');
+        else outlined(l.nome, c.x, c.y + 46, 18, '#fff4d8', 'center', 'bold');
     }
-    if (vis(ETNA.x * T, ETNA.y * T, 200)) outlined('ETNA', ETNA.x * T, (ETNA.y + 1.4) * T, 22, '#ffd8b0');
+    if (vis(ETNA.x * T, ETNA.y * T, 200)) outlined('ETNA', ETNA.x * T, (ETNA.y + 1.6) * T, 24, '#ffd8b0');
     // squadre: nomi e fumetti
     for (const p of players) {
         if (!p) continue;
@@ -861,7 +811,7 @@ function buildMinimap() {
     c.strokeStyle = 'rgba(110,70,40,0.6)'; c.lineWidth = 0.35; c.stroke(borderPath);
     c.strokeStyle = 'rgba(40,30,20,0.7)'; c.lineWidth = 0.3; c.stroke(coastPath);
     c.restore();
-    c.fillStyle = '#5a4a48'; c.beginPath(); c.moveTo((ETNA.x - 1.5) * MM.s, (ETNA.y + 0.8) * MM.s); c.lineTo(ETNA.x * MM.s, (ETNA.y - 1.5) * MM.s); c.lineTo((ETNA.x + 1.5) * MM.s, (ETNA.y + 0.8) * MM.s); c.fill();
+    c.fillStyle = '#5a4a48'; c.beginPath(); c.moveTo((ETNA.x - 2.4) * MM.s, (ETNA.y + 1.3) * MM.s); c.lineTo(ETNA.x * MM.s, (ETNA.y - 2.4) * MM.s); c.lineTo((ETNA.x + 2.4) * MM.s, (ETNA.y + 1.3) * MM.s); c.fill();
     for (const l of LUOGHI) if (l.capoluogo) { c.fillStyle = '#2b1d2a'; c.beginPath(); c.arc((l.tx + 0.5) * MM.s, (l.ty + 0.5) * MM.s, 2.6, 0, Math.PI * 2); c.fill(); }
     mmImg = cv;
 }
@@ -927,14 +877,17 @@ function drawHud() {
     for (const p of players) {
         if (!p) continue;
         const col = PASEO.COLORS[p.slot].css;
-        panel(16, y, 250, 60, 'rgba(24,28,52,0.86)', col, 14);
+        panel(16, y, 260, 60, 'rgba(24,28,52,0.86)', col, 14);
         ctx.save(); ctx.globalAlpha = p.connected ? 1 : 0.5;
         ctx.drawImage(charSprite(p.spec, 0, 0), 20, y - 10, 50, 63);
         ctx.drawImage(followerSprite(p.starter, 0, 0), 66, y + 16, 38, 38);
         text(p.name, 108, y + 29, 19, '#fff');
-        text(p.connected ? (p.busy ? '📖 sta leggendo…' : `⭐ ${p.stamps} timbri`) : 'senza segnale…', 108, y + 50, 14, p.connected ? '#c8d0e8' : '#ff9a8a', 'left', 'bold', true, `${FONT}, ${EMOJI_FONT}`);
+        let st = ruoli(p).guida ? '🧭 guida ' + ruoli(p).guida : '🧭 in cammino';
+        if (tappa && tappa.stato === 'domanda') st = tappa.ok[p.slot] ? '✅ ha risposto' : '📖 ci sta pensando…';
+        if (!p.connected) st = 'senza segnale…';
+        text(st, 108, y + 50, 14, p.connected ? '#c8d0e8' : '#ff9a8a', 'left', 'bold', true, `${FONT}, ${EMOJI_FONT}`);
         ctx.restore();
-        y += 68;
+        y += 66;
     }
 }
 let missionBtn = null;
@@ -981,26 +934,64 @@ function drawBanner() {
     text(banner.l1, W / 2, y0 + 34, 24, '#fff4dc', 'center');
     ctx.restore();
 }
-function drawCards() {
-    const s = schede[schede.length - 1];
-    if (!s) return;
-    const l = s.luogo, p = s.p, col = PASEO.COLORS[p.slot].css;
-    const appear = Math.min(1, s.t / 14);
-    const w = 600, x = 16, lines = wrap(l.testo, w - 160, 17);
-    const h = 92 + lines.length * 23 + 40, y = H - h - 16 + (1 - appear) * 40;
-    ctx.save(); ctx.globalAlpha = s.stato === 'chiusa' ? Math.max(0, 1 - s.t / 200) : appear;
-    panel(x, y, w, h, 'rgba(250,244,226,0.97)', col, 18);
-    rrect(ctx, x + 4, y + 4, w - 8, 40, 14); ctx.fillStyle = col; ctx.fill();
-    text(`${sqName(p)} è arrivata a`, x + 20, y + 30, 16, '#fff', 'left', 'bold', true);
-    ctx.font = `bold 16px ${FONT}`;
-    const tw = ctx.measureText(`${sqName(p)} è arrivata a`).width;
-    text(l.nome, x + 28 + tw, y + 31, 22, '#fff', 'left', '900', true);
-    ctx.drawImage(placeIcon(l.icona), x + 16, y + 56, 110, 100);
-    lines.forEach((ln, i) => text(ln, x + 140, y + 74 + i * 23, 17, '#3a2a20', 'left', 'bold', false));
-    const fy = y + h - 20;
-    if (s.stato === 'giusto') text(s.nuovo ? '⭐ Risposta giusta: timbro conquistato!' : '✓ Risposta giusta!', x + 140, fy, 19, '#2e8a34', 'left', '900', false, `${FONT}, ${EMOJI_FONT}`);
-    else if (s.stato === 'domanda') text('📱 Leggete la domanda sul tablet: prendetevi tutto il tempo!', x + 140, fy, 16, '#8c5c38', 'left', 'bold', false, `${FONT}, ${EMOJI_FONT}`);
-    if (timbrato(l.id)) drawStamp(x + w - 30, y + 24, (PASEO.COLORS.find(k => k.name === stato.timbri[l.id].squadra) || {}).css);
+let avantiBtn = null;
+function drawTappa() {
+    avantiBtn = null;
+    if (!tappa) return;
+    const l = tappa.luogo, by = tappa.by, col = PASEO.COLORS[by.slot].css;
+    const appear = Math.min(1, tappa.t / 16);
+    const w = 820, x = (W - w) / 2 - 70;
+    const lines = wrap(l.testo, w - 250, 19);
+    const h = 132 + lines.length * 26 + 96;
+    const y = H - h - 14 + (1 - appear) * 60;
+    ctx.save(); ctx.globalAlpha = appear;
+    panel(x, y, w, h, 'rgba(250,244,226,0.98)', col, 20);
+    rrect(ctx, x + 5, y + 5, w - 10, 48, 15); ctx.fillStyle = col; ctx.fill();
+    text('📍 ' + sqName(by) + ' è arrivata a', x + 22, y + 37, 18, '#fff', 'left', 'bold', true, `${FONT}, ${EMOJI_FONT}`);
+    ctx.font = `bold 18px ${FONT}`; const tw = ctx.measureText('📍 ' + sqName(by) + ' è arrivata a').width;
+    text(l.nome, x + 34 + tw, y + 39, 26, '#fff', 'left', '900', true);
+    if (l.id !== 'etna') ctx.drawImage(monSprite(l.id), x + 14, y + 62, 210, 200);
+    else { ctx.save(); ctx.translate(x + 120, y + 240); ctx.scale(1.4, 1.4); volcano(ctx, 70, 100, '#6a5a58', '#3a302e'); ctx.restore(); }
+    lines.forEach((ln, i) => text(ln, x + 236, y + 84 + i * 26, 19, '#3a2a20', 'left', 'bold', false));
+    let fy = y + 84 + lines.length * 26 + 8;
+    rrect(ctx, x + 230, fy, w - 250, 40, 12); ctx.fillStyle = '#fff2c8'; ctx.fill();
+    text('❓ ' + l.domanda, x + 244, fy + 27, 18, '#2b1d2a', 'left', '900', false, `${FONT}, ${EMOJI_FONT}`);
+    fy += 66;
+    if (tappa.stato === 'domanda') {
+        const lr = ruoli(by).lettore;
+        text('📖 Legge ad alta voce: ' + (lr || 'qualcuno della ' + sqName(by)) + ' · poi ogni squadra risponde sul tablet', x + 236, fy, 16, '#8c5c38', 'left', 'bold', false, `${FONT}, ${EMOJI_FONT}`);
+        // stato delle squadre: un pallino per squadra, pieno con ✓ quando ha risposto
+        let cx = x + 236, n = 0;
+        text('Risposte:', cx, fy + 31, 15, '#8c5c38', 'left', 'bold', false); cx += 82;
+        for (const p of players) {
+            if (!p) continue;
+            const ok = !!tappa.ok[p.slot], c2 = PASEO.COLORS[p.slot].css;
+            ctx.beginPath(); ctx.arc(cx + 14, fy + 25, 14, 0, Math.PI * 2); ctx.fillStyle = ok ? c2 : '#fff'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = c2; ctx.stroke();
+            text(ok ? '✓' : '…', cx + 14, fy + 31, 16, ok ? '#fff' : c2, 'center', '900', false);
+            cx += 36; if (ok) n++;
+        }
+        text(n + ' su ' + players.filter(Boolean).length, cx + 6, fy + 31, 15, '#8c5c38', 'left', 'bold', false);
+        avantiBtn = { x: x + w - 150, y: fy + 6, w: 130, h: 34 };
+        panel(avantiBtn.x, avantiBtn.y, avantiBtn.w, avantiBtn.h, hover === 6 ? '#e0a020' : '#fff', '#8c5c38', 10);
+        text('Svela ▶', avantiBtn.x + 65, avantiBtn.y + 23, 16, hover === 6 ? '#fff' : '#8c5c38', 'center', '900', false);
+    } else {
+        text('✅ Risposta giusta: ' + l.risposte[0], x + 236, fy + 4, 20, '#2e8a34', 'left', '900', false, `${FONT}, ${EMOJI_FONT}`);
+        text('⭐ Timbro conquistato da tutta la classe!', x + 236, fy + 32, 17, '#a07010', 'left', 'bold', false, `${FONT}, ${EMOJI_FONT}`);
+    }
+    if (timbrato(l.id)) drawStamp(x + w - 32, y + 28, col);
+    ctx.restore();
+}
+function drawInfo() {
+    if (!info || tappa) return;
+    const l = info.luogo, p = info.p, col = PASEO.COLORS[p.slot].css;
+    const appear = Math.min(1, info.t / 14);
+    const w = 560, x = 16, lines = wrap(l.testo, w - 170, 16);
+    const h = 70 + lines.length * 21 + 20, y = H - h - 16 + (1 - appear) * 40;
+    ctx.save(); ctx.globalAlpha = appear;
+    panel(x, y, w, h, 'rgba(250,244,226,0.96)', col, 16);
+    text(l.nome + '  ⭐', x + 22, y + 34, 22, '#2b1d2a', 'left', '900', false, `${FONT}, ${EMOJI_FONT}`);
+    if (l.id !== 'etna') ctx.drawImage(monSprite(l.id), x + 8, y + 40, 150, 142);
+    lines.forEach((ln, i) => text(ln, x + 160, y + 62 + i * 21, 16, '#3a2a20', 'left', 'bold', false));
     ctx.restore();
 }
 
@@ -1052,7 +1043,7 @@ function drawOverlay() {
         panel(x, y, w, h, 'rgba(250,244,226,0.98)', '#c8403a', 20);
         text('Cancellare tutti i timbri della classe?', W / 2, y + 70, 22, '#2b1d2a', 'center', '900', false);
         text('Le missioni ricominciano da capo.', W / 2, y + 104, 17, '#6a5a48', 'center', 'bold', false);
-        const yes = { x: x + 60, y: y + 140, w: 200, h: 52, id: 4, act: () => { stato.timbri = {}; salvaStato(); players.forEach(p => p && (p.stamps = 0)); overlay = 'missioni'; } };
+        const yes = { x: x + 60, y: y + 140, w: 200, h: 52, id: 4, act: () => { stato.timbri = {}; salvaStato(); overlay = 'missioni'; } };
         const no = { x: x + w - 260, y: y + 140, w: 200, h: 52, id: 5, act: () => { overlay = 'missioni'; } };
         panel(yes.x, yes.y, yes.w, yes.h, hover === 4 ? '#e0443c' : '#c8403a', '#2b1d2a', 12); text('Sì, cancella', yes.x + 100, yes.y + 33, 18, '#fff', 'center', '900', false);
         panel(no.x, no.y, no.w, no.h, hover === 5 ? '#e8e0d0' : '#fff', '#8c5c38', 12); text('No, torna indietro', no.x + 100, no.y + 33, 18, '#5a4a38', 'center', 'bold', false);
@@ -1079,7 +1070,7 @@ function render() {
     const none = players.every(p => !p);
     if (none && !overlay) { ctx.fillStyle = 'rgba(16,20,30,0.4)'; ctx.fillRect(0, 0, W, H); }
     drawMinimap();
-    if (!none) { drawHud(); drawCards(); }
+    if (!none) { drawHud(); drawInfo(); drawTappa(); }
     drawMissionBar();
     drawBanner();
     if (!overlay) drawQrPanel(none);
@@ -1087,7 +1078,7 @@ function render() {
     drawFerry();
     drawOverlay();
     if (netStatus && !none && !overlay) { panel(W / 2 - 260, H - 64, 520, 48, 'rgba(120,30,30,0.92)', '#ffb0a0', 12); text(netStatus, W / 2, H - 33, 18, '#fff', 'center'); }
-    if (soundHint && !overlay && !schede.length) text('Clic: musica  ·  N: silenzio  ·  F: schermo intero  ·  M: missioni', 16, H - 14, 14, 'rgba(255,255,255,0.8)');
+    if (soundHint && !overlay && !tappa && !info) text('Clic: musica  ·  N: silenzio  ·  F: schermo intero  ·  M: missioni', 16, H - 14, 14, 'rgba(255,255,255,0.8)');
     if (Snd.muted) text('🔇', W - 300, H - 14, 22, '#fff', 'right', 'bold', true, EMOJI_FONT);
 }
 
@@ -1106,7 +1097,7 @@ const inside = (pt, b) => b && pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y &
 canvas.addEventListener('pointermove', e => {
     const pt = toCanvas(e);
     const b = overlayBtns.find(o => inside(pt, o));
-    hover = b ? b.id : (!overlay && inside(pt, missionBtn) ? 1 : -1);
+    hover = b ? b.id : (!overlay && inside(pt, missionBtn) ? 1 : (!overlay && inside(pt, avantiBtn) ? 6 : -1));
     canvas.style.cursor = hover >= 0 ? 'pointer' : 'default';
 });
 canvas.addEventListener('pointerdown', e => {
@@ -1115,6 +1106,7 @@ canvas.addEventListener('pointerdown', e => {
     const b = overlayBtns.find(o => inside(pt, o));
     if (b) { Snd.sfx('ok'); b.act(); hover = -1; return; }
     if (!overlay && inside(pt, missionBtn)) { Snd.sfx('ok'); overlay = 'missioni'; }
+    else if (!overlay && inside(pt, avantiBtn)) { reveal(); }
 });
 function startMusic() { Snd.init(); if (soundHint) { soundHint = false; Snd.play('tarantella', 0.4); } }
 addEventListener('keydown', e => {

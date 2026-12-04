@@ -83,6 +83,9 @@ function onMessage(d) {
     case 'msg': message(d.who, d.text); vibrate(30); break;
     case 'missione': showMission(d.missione); break;
     case 'scheda': openScheda(d); break;
+    case 'svelata': svelata(d); break;
+    case 'fine': if (scheda && scheda.tappa) closeScheda(false); break;
+    case 'ruolo': $('meSeen').textContent = d.guida ? '🧭 Ora guida: ' + d.guida : ''; break;
     case 'esito': esito(d); break;
     case 'closed':
         setNet('La lavagna si è chiusa. Aspetto che torni…');
@@ -92,7 +95,7 @@ function onMessage(d) {
 }
 function join() {
     wantJoin = false;
-    send({ t: 'join', cid, name: profile.name || '', starter });
+    send({ t: 'join', cid, name: profile.name || '', starter, members: profile.members || [] });
 }
 setInterval(() => { if (joined) send({ t: 'ping' }); }, 2000);
 
@@ -128,12 +131,20 @@ function showProfile() {
         b.onclick = () => { starter = id; box.querySelectorAll('.pet').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); vibrate(15); };
         box.appendChild(b);
     }
+    const mb = $('membri'); mb.innerHTML = '';
+    for (let i = 0; i < 6; i++) {
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.maxLength = 12; inp.autocomplete = 'off'; inp.placeholder = 'Nome ' + (i + 1);
+        inp.value = (profile.members || [])[i] || '';
+        mb.appendChild(inp);
+    }
     show('s-perfil');
 }
 $('joinGo').onclick = () => {
     const name = $('nameInput').value.replace(/\s+/g, ' ').trim().slice(0, 12);
     if (!name) { $('nameInput').focus(); $('nameInput').placeholder = 'Scrivete un nome!'; return; }
     profile.name = name; profile.starter = starter;
+    profile.members = [...document.querySelectorAll('#membri input')].map(i => i.value.replace(/\s+/g, ' ').trim().slice(0, 12)).filter(Boolean);
     localStorage.setItem('paseo-perfil', JSON.stringify(profile));
     if (conn && conn.open) join();
     else { wantJoin = true; connect(); }
@@ -148,7 +159,7 @@ function setupPad(d) {
     $('meColor').style.setProperty('--c', col.css);
     $('meColor').textContent = 'Squadra ' + col.name;
     $('meName').textContent = d.name;
-    $('meSeen').textContent = `⭐ ${d.stamps || 0} timbri della squadra`;
+    $('meSeen').textContent = d.ruolo ? '🧭 Ora guida: ' + d.ruolo : '';
     document.documentElement.style.setProperty('--c', col.css);
     const c = $('meCanvas').getContext('2d');
     c.clearRect(0, 0, 64, 80);
@@ -187,10 +198,21 @@ function openScheda(d) {
     $('scNome').textContent = d.nome;
     $('scTimbro').textContent = d.timbrato ? '⭐' : (d.missione ? '🎯' : '');
     $('scTesto').textContent = d.testo;
-    $('scDomanda').textContent = '❓ ' + d.domanda;
+    $('scDomanda').textContent = d.domanda ? '❓ ' + d.domanda : '';
+    $('scDomanda').style.display = d.domanda ? 'block' : 'none';
     $('scAiuto').textContent = ''; $('scAiuto').className = '';
+    const ru = $('scRuoli');
+    if (d.tappa) {
+        ru.style.display = 'block';
+        ru.innerHTML = '';
+        const a = document.createElement('div'); a.textContent = '📍 ' + d.arrivata + ' è arrivata qui!';
+        const b = document.createElement('div'); b.append('📖 Legge ad alta voce: '); const bb = document.createElement('b'); bb.textContent = d.legge; b.append(bb);
+        const c2 = document.createElement('div'); c2.append('💡 Tocca la risposta: '); const cb = document.createElement('b'); cb.textContent = d.esperto; c2.append(cb, ' (decidete insieme!)');
+        ru.append(a, b, c2);
+    } else ru.style.display = 'none';
+    $('scChiudi').style.display = d.tappa ? 'none' : 'block';
     const box = $('scRisposte'); box.innerHTML = '';
-    d.risposte.forEach((r, k) => {
+    (d.risposte || []).forEach((r, k) => {
         const b = document.createElement('button');
         b.textContent = r;
         b.onclick = () => { if (b.classList.contains('no') || scheda.done) return; send({ t: 'risposta', id: d.id, k }); vibrate(15); };
@@ -206,6 +228,16 @@ function openScheda(d) {
     show('s-scheda');
     $('s-scheda').scrollTop = 0;
     vibrate([30, 40, 30]);
+    if (d.ok) { scheda.done = true; $('scAiuto').className = 'bene'; $('scAiuto').textContent = '🎉 Avete già risposto: aspettate le altre squadre…'; }
+}
+function svelata(d) {
+    if (!scheda || scheda.id !== d.id) return;
+    scheda.done = true;
+    [...$('scRisposte').querySelectorAll('button')].forEach(b => { if (b.textContent === d.giusta) b.classList.add('si'); });
+    $('scAiuto').className = 'bene';
+    $('scAiuto').textContent = '✅ Tutte le squadre hanno risposto! ' + (d.nuovo ? '⭐ Timbro per tutta la classe!' : '');
+    $('scChiudi').style.display = 'block';
+    vibrate([40, 60, 40, 60, 80]);
 }
 function esito(d) {
     if (!scheda) return;
@@ -214,8 +246,7 @@ function esito(d) {
         scheda.done = true;
         btns[d.k].classList.add('si');
         $('scAiuto').className = 'bene';
-        $('scAiuto').textContent = d.nuovo ? '🎉 Giusto! Avete conquistato il timbro!' : '🎉 Giusto!';
-        if (d.stamps !== undefined) $('meSeen').textContent = `⭐ ${d.stamps} timbri della squadra`;
+        $('scAiuto').textContent = '🎉 Giusto! Ora aspettate le altre squadre…';
         vibrate([40, 60, 40, 60, 80]);
     } else {
         btns[d.k].classList.add('no');

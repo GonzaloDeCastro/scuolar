@@ -3,7 +3,7 @@
 import json, sys, math
 
 LON0, LON1, LAT0, LAT1 = 11.85, 15.80, 36.55, 38.88
-KM_TILE = 3.2
+KM_TILE = 2.0
 KX = 111.32 * math.cos(math.radians(37.7)) / KM_TILE      # caselle per grado di longitudine
 KY = 110.95 / KM_TILE                                     # caselle per grado di latitudine
 GW = math.ceil((LON1 - LON0) * KX)

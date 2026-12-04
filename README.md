@@ -7,12 +7,16 @@ Gioco didattico per la **4ª e la 5ª primaria**: la classe esplora la Sicilia s
 ## Come si gioca
 
 1. L'insegnante apre la pagina sulla LIM e sceglie una **missione** (si può cambiare quando si vuole con ☰ o il tasto M).
-2. La classe si divide in **fino a 4 squadre**: ogni squadra inquadra il QR con un tablet (o apre `tablet.html` e scrive il codice).
+2. La classe (anche 20-25 bambini) si divide in **fino a 6 squadre**: ogni squadra inquadra il QR con un tablet
+   (o apre `tablet.html` e scrive il codice) e può scrivere i nomi dei suoi componenti.
 3. Ogni squadra muove il suo esploratore sulla mappa. Il gruppo resta unito: chi si allontana troppo deve aspettare.
-4. Arrivati in un luogo, la LIM mostra la **scheda** con un'informazione di geografia o di storia e la squadra risponde
-   a una domanda sul tablet. **Non c'è nessun limite di tempo**: se la risposta è sbagliata arriva un aiuto e si riprova.
-5. Ogni risposta giusta conquista un **timbro** per tutta la classe. I timbri restano salvati sulla LIM per la lezione dopo.
-6. Dai porti di Milazzo e Trapani si prende il **traghetto** per le Isole Eolie e le Egadi: sale a bordo tutta la classe.
+4. Quando una squadra arriva in un luogo nuovo è una **tappa per tutta la classe**: la LIM mostra la scheda con il
+   monumento, e la domanda arriva su **tutti i tablet**. Ogni squadra risponde quando è pronta. **Non c'è nessun limite di
+   tempo**: se la risposta è sbagliata arriva un aiuto e si riprova.
+5. Nella squadra i **ruoli girano** a ogni tappa: chi guida l'esploratore, chi legge ad alta voce, chi tocca la risposta.
+6. Quando tutte le squadre hanno risposto (o quando l'insegnante preme **Svela**) la risposta giusta si vede sulla LIM
+   e la classe conquista il **timbro**. I timbri restano salvati sulla LIM per la lezione dopo.
+7. Dai porti di Milazzo e Trapani si prende il **traghetto** per le Isole Eolie e le Egadi: sale a bordo tutta la classe.
 
 ### Missioni
 
@@ -29,6 +33,7 @@ trasformati in caselle da `tools/genera_mappa.py`.
 
 - `index.html` + `js/sicilia.js`: la LIM (mappa, schede, missioni).
 - `tablet.html` + `js/tablet.js`: il tablet di una squadra.
+- `js/monumenti.js`: i monumenti di ogni luogo, disegnati con il codice.
 - `js/luoghi.js`: luoghi, testi, domande e missioni (per aggiungere un luogo basta aggiungerlo qui).
 - `data/sicilia.js`: la mappa generata.
 

@@ -89,6 +89,11 @@
     #scTraghetti { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 16px 0; }
     #scTraghetti button { font-weight: 900; font-size: 16px; font-family: inherit; padding: 10px 14px; border-radius: 12px; border: 3px solid #2b1d2a; background: #3a78c0; color: #fff; box-shadow: 0 3px 0 #2b1d2a; }
     #scChiudi { display: block; margin: 16px auto 0; font-size: 20px; }
+    #s-perfil { justify-content: flex-start; overflow-y: auto; }
+    .membri { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .membri input { font-size: 17px !important; padding: 7px 8px !important; }
+    .ruoli { background: #fff8dc; border-bottom: 2px solid #e8d8b0; padding: 8px 16px; font-weight: bold; font-size: 16px; color: #6a4a20; display: none; }
+    .ruoli b { color: #c8403a; }
     #net { position: fixed; top: 0; left: 0; right: 0; background: #a83232; color: #fff; font-weight: bold; padding: 6px; font-size: 14px; display: none; text-align: center; }
     @media (orientation: landscape) and (max-height: 500px) {
         #s-mando { flex-direction: row; flex-wrap: wrap; align-content: space-between; }
@@ -125,6 +130,8 @@
         <input type="text" id="nameInput" maxlength="12" autocomplete="off" placeholder="Es. I Gabbiani">
         <p style="margin-top:14px">Scegliete il vostro compagno di viaggio</p>
         <div class="pets" id="pets"></div>
+        <p style="margin-top:14px">Chi c'è nella squadra? <span style="font-weight:normal">(facoltativo: servono per fare a turno)</span></p>
+        <div class="membri" id="membri"></div>
     </div>
     <button class="btn" id="joinGo">Partiamo!</button>
     <p class="muted" id="freeText"></p>
@@ -139,7 +146,7 @@
 <section class="screen" id="s-mando">
     <div class="top" id="top">
         <canvas id="meCanvas" width="64" height="80"></canvas>
-        <div class="who"><b id="meName">—</b><span id="meSeen">⭐ 0 timbri</span></div>
+        <div class="who"><b id="meName">—</b><span id="meSeen">🧭 —</span></div>
         <span class="chip" id="meColor">—</span>
     </div>
     <div id="msg"><span>Muovetevi con il cerchio. Andate nei luoghi della mappa per scoprirli. Tenete premuto <b>Corri</b> per andare più veloci.</span></div>
@@ -157,6 +164,7 @@
 <section class="screen" id="s-scheda">
     <div class="scheda">
         <div class="sh"><span id="scNome">—</span><span id="scTimbro"></span></div>
+        <div class="ruoli" id="scRuoli"></div>
         <p id="scTesto"></p>
         <div class="dom" id="scDomanda"></div>
         <div id="scRisposte"></div>
