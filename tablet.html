@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="it">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#24304e">
-<title>Pampa Salvaje · Control</title>
+<title>Esploratori di Sicilia · Tablet</title>
 <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; height: 100%; background: linear-gradient(#24304e, #141a2e); color: #fff;
@@ -18,10 +18,10 @@
     h1 small { display: block; font-size: 17px; color: #ff8a7a; letter-spacing: 3px; }
     .card { background: #faf4e2; color: #3a2a20; border: 4px solid #8c5c38; border-radius: 18px; padding: 16px; width: min(100%, 420px); }
     .card p { margin: 6px 0; font-weight: bold; }
-    input[type=text] { width: 100%; font: bold 24px inherit; font-family: inherit; padding: 10px 12px; border-radius: 12px;
+    input[type=text] { width: 100%; font-weight: bold; font-size: 24px; font-family: inherit; padding: 10px 12px; border-radius: 12px;
         border: 3px solid #8c5c38; background: #fff; color: #2b1d2a; text-align: center; -webkit-user-select: text; user-select: text; }
     #codeInput { text-transform: uppercase; letter-spacing: 8px; font-size: 32px; }
-    .btn { font: 900 24px inherit; font-family: inherit; padding: 14px 26px; border-radius: 16px; border: 4px solid #2b1d2a;
+    .btn { font-weight: 900; font-size: 24px; font-family: inherit; padding: 14px 26px; border-radius: 16px; border: 4px solid #2b1d2a;
         background: #ce343c; color: #fff; box-shadow: 0 5px 0 #2b1d2a; cursor: pointer; }
     .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #2b1d2a; }
     .btn.gris { background: #5a6080; }
@@ -65,12 +65,30 @@
     #knob { position: absolute; left: 50%; top: 50%; width: 32%; height: 32%; margin: -16% 0 0 -16%; border-radius: 50%;
         background: radial-gradient(circle at 35% 30%, #fff, #b8bccc); border: 3px solid #2b1d2a; pointer-events: none; transition: transform 0.06s; }
     .ab { display: flex; flex-direction: column; gap: 14px; align-items: center; }
-    .round { width: min(26vw, 104px); aspect-ratio: 1; border-radius: 50%; border: 4px solid #2b1d2a; font: 900 17px inherit; font-family: inherit;
+    .round { width: min(26vw, 104px); aspect-ratio: 1; border-radius: 50%; border: 4px solid #2b1d2a; font-weight: 900; font-size: 17px; font-family: inherit;
         color: #fff; box-shadow: 0 6px 0 #0c1020; touch-action: none; text-shadow: 0 2px 0 #2b1d2a; }
     .round big { display: block; font-size: 30px; }
     #btnA { background: #ce343c; }
     #btnB { background: #3a78c0; }
     .round.on { transform: translateY(5px); box-shadow: 0 1px 0 #0c1020; filter: brightness(1.15); }
+    #mis { width: 100%; background: rgba(24,28,52,0.9); border: 2px solid #8c5c38; border-radius: 12px; padding: 6px 10px; font-weight: bold; font-size: 15px; display: none; }
+    #mis .bar { height: 8px; background: #3a3440; border-radius: 4px; margin-top: 5px; overflow: hidden; }
+    #mis .bar i { display: block; height: 100%; background: #f0b020; }
+    #s-scheda { justify-content: flex-start; overflow-y: auto; padding-top: 12px; }
+    .scheda { width: min(100%, 560px); background: #faf4e2; color: #3a2a20; border: 4px solid var(--c, #8c5c38); border-radius: 18px; padding: 0 0 16px; text-align: left; overflow: hidden; }
+    .scheda .sh { background: var(--c, #8c5c38); color: #fff; font-weight: 900; font-size: 24px; padding: 10px 16px; display: flex; justify-content: space-between; text-shadow: 0 2px 0 #2b1d2a; }
+    #scTesto { margin: 12px 16px; font-size: 18px; line-height: 1.45; font-weight: bold; -webkit-user-select: text; user-select: text; }
+    .dom { margin: 6px 16px 10px; padding: 10px 12px; background: #fff2c8; border-radius: 12px; font-weight: 900; font-size: 18px; }
+    #scRisposte { display: flex; flex-direction: column; gap: 10px; margin: 0 16px; }
+    #scRisposte button { font-weight: bold; font-size: 18px; font-family: inherit; text-align: left; padding: 12px 14px; border-radius: 12px; border: 3px solid #8c5c38; background: #fff; color: #2b1d2a; box-shadow: 0 3px 0 #8c5c38; }
+    #scRisposte button:active { transform: translateY(3px); box-shadow: none; }
+    #scRisposte button.no { background: #f4dcd4; border-color: #c08a80; color: #a08080; box-shadow: none; text-decoration: line-through; }
+    #scRisposte button.si { background: #d8f4c8; border-color: #3fa84a; box-shadow: 0 3px 0 #3fa84a; }
+    #scAiuto { margin: 10px 16px 0; font-weight: bold; font-size: 17px; min-height: 0; }
+    #scAiuto.male { color: #b05a20; } #scAiuto.bene { color: #2e8a34; font-size: 20px; }
+    #scTraghetti { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 16px 0; }
+    #scTraghetti button { font-weight: 900; font-size: 16px; font-family: inherit; padding: 10px 14px; border-radius: 12px; border: 3px solid #2b1d2a; background: #3a78c0; color: #fff; box-shadow: 0 3px 0 #2b1d2a; }
+    #scChiudi { display: block; margin: 16px auto 0; font-size: 20px; }
     #net { position: fixed; top: 0; left: 0; right: 0; background: #a83232; color: #fff; font-weight: bold; padding: 6px; font-size: 14px; display: none; text-align: center; }
     @media (orientation: landscape) and (max-height: 500px) {
         #s-mando { flex-direction: row; flex-wrap: wrap; align-content: space-between; }
@@ -85,59 +103,72 @@
 <div id="net"></div>
 
 <section class="screen" id="s-cargando">
-    <h1>PAMPA<small>SALVAJE</small></h1>
+    <h1>ESPLORATORI<small>DI SICILIA</small></h1>
     <div class="spin"></div>
-    <p id="loadingText">Buscando la sala…</p>
+    <p id="loadingText">Cerco la stanza…</p>
 </section>
 
 <section class="screen" id="s-codigo">
-    <h1>PAMPA<small>SALVAJE</small></h1>
+    <h1>ESPLORATORI<small>DI SICILIA</small></h1>
     <div class="card">
-        <p>Escribí el código que aparece en la pantalla grande</p>
+        <p>Scrivete il codice che compare sulla lavagna</p>
         <input type="text" id="codeInput" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <p id="codeError" style="color:#ce343c; min-height: 1.2em;"></p>
-        <button class="btn" id="codeGo">Entrar</button>
+        <button class="btn" id="codeGo">Entra</button>
     </div>
 </section>
 
 <section class="screen" id="s-perfil">
-    <h1>PAMPA<small>SALVAJE</small></h1>
+    <h1>ESPLORATORI<small>DI SICILIA</small></h1>
     <div class="card">
-        <p>¿Cómo te llamás?</p>
-        <input type="text" id="nameInput" maxlength="12" autocomplete="off" placeholder="Tu nombre">
-        <p style="margin-top:14px">Elegí tu compañero</p>
+        <p>Nome della squadra</p>
+        <input type="text" id="nameInput" maxlength="12" autocomplete="off" placeholder="Es. I Gabbiani">
+        <p style="margin-top:14px">Scegliete il vostro compagno di viaggio</p>
         <div class="pets" id="pets"></div>
     </div>
-    <button class="btn" id="joinGo">¡A pasear!</button>
+    <button class="btn" id="joinGo">Partiamo!</button>
     <p class="muted" id="freeText"></p>
 </section>
 
 <section class="screen" id="s-lleno">
-    <h1>PAMPA<small>SALVAJE</small></h1>
-    <div class="card"><p>La sala está llena (4 de 4).</p><p class="muted" style="color:#8c5c38">Cuando alguien salga vas a poder entrar.</p></div>
-    <button class="btn gris" id="fullRetry">Probar de nuevo</button>
+    <h1>ESPLORATORI<small>DI SICILIA</small></h1>
+    <div class="card"><p>La stanza è piena (4 squadre su 4).</p><p class="muted" style="color:#8c5c38">Quando una squadra esce, potrete entrare.</p></div>
+    <button class="btn gris" id="fullRetry">Riprova</button>
 </section>
 
 <section class="screen" id="s-mando">
     <div class="top" id="top">
         <canvas id="meCanvas" width="64" height="80"></canvas>
-        <div class="who"><b id="meName">—</b><span id="meSeen">0/10 animales vistos</span></div>
+        <div class="who"><b id="meName">—</b><span id="meSeen">⭐ 0 timbri</span></div>
         <span class="chip" id="meColor">—</span>
     </div>
-    <div id="msg"><span>Movete con el círculo. <b>Hablar</b>: charlar con la gente. Mantené <b>Correr</b> para ir más rápido.</span></div>
+    <div id="msg"><span>Muovetevi con il cerchio. Andate nei luoghi della mappa per scoprirli. Tenete premuto <b>Corri</b> per andare più veloci.</span></div>
+    <div id="mis"></div>
     <div class="emotes" id="emotes"></div>
     <div class="controls">
         <div id="pad"><div class="ar u"></div><div class="ar d"></div><div class="ar l"></div><div class="ar r"></div><div id="knob"></div></div>
         <div class="ab">
-            <button class="round" id="btnA"><big>A</big>Hablar</button>
-            <button class="round" id="btnB"><big>B</big>Correr</button>
+            <button class="round" id="btnA"><big>A</big>Scopri</button>
+            <button class="round" id="btnB"><big>B</big>Corri</button>
         </div>
+    </div>
+</section>
+
+<section class="screen" id="s-scheda">
+    <div class="scheda">
+        <div class="sh"><span id="scNome">—</span><span id="scTimbro"></span></div>
+        <p id="scTesto"></p>
+        <div class="dom" id="scDomanda"></div>
+        <div id="scRisposte"></div>
+        <p id="scAiuto"></p>
+        <div id="scTraghetti"></div>
+        <button class="btn" id="scChiudi">Continua il viaggio</button>
     </div>
 </section>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="js/arte.js"></script>
 <script src="js/jugadores.js"></script>
-<script src="js/control.js"></script>
+<script src="js/tablet.js"></script>
 </body>
 </html>

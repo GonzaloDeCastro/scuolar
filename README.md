@@ -1,29 +1,37 @@
-# Pampa Salvaje · Modo paseo
+# Esploratori di Sicilia
 
-Juego para jugar en grupo: una pantalla grande (compu o tele) muestra el mapa de Pampa Salvaje y un QR.
-Hasta **4 jugadores** lo escanean con el celular y cada uno maneja a su guardián y su compañero (Perro, Gato o Cotorra).
+Gioco didattico per la **4ª e la 5ª primaria**: la classe esplora la Sicilia su una mappa vera e impara geografia e storia.
 
-**Jugar:** https://gonzalodecastro.github.io/scuolar/ (en la pantalla grande)
+**Gioca:** https://gonzalodecastro.github.io/scuolar/ (sulla LIM o su un computer collegato al proiettore)
 
-## Cómo se juega
+## Come si gioca
 
-- La pantalla grande abre la página y muestra el QR con un código de 4 letras.
-- Cada jugador escanea, escribe su nombre y elige compañero. Si el QR no anda, entrá a `control.html` y escribí el código.
-- En el celular: círculo para moverse, **A** para hablar con la gente, **B** (mantener) para correr y botones de gestos.
-- El grupo no se puede separar: la cámara sigue a todos y el que se aleja demasiado tiene que esperar.
-- En el pasto alto a veces asoma un animal: cada jugador lleva la cuenta de cuántos vio.
-- Si se corta un celular o se recarga la pantalla, todos vuelven solos a su lugar.
-- En la pantalla grande: clic para la música, **N** silencio, **F** pantalla completa.
+1. L'insegnante apre la pagina sulla LIM e sceglie una **missione** (si può cambiare quando si vuole con ☰ o il tasto M).
+2. La classe si divide in **fino a 4 squadre**: ogni squadra inquadra il QR con un tablet (o apre `tablet.html` e scrive il codice).
+3. Ogni squadra muove il suo esploratore sulla mappa. Il gruppo resta unito: chi si allontana troppo deve aspettare.
+4. Arrivati in un luogo, la LIM mostra la **scheda** con un'informazione di geografia o di storia e la squadra risponde
+   a una domanda sul tablet. **Non c'è nessun limite di tempo**: se la risposta è sbagliata arriva un aiuto e si riprova.
+5. Ogni risposta giusta conquista un **timbro** per tutta la classe. I timbri restano salvati sulla LIM per la lezione dopo.
+6. Dai porti di Milazzo e Trapani si prende il **traghetto** per le Isole Eolie e le Egadi: sale a bordo tutta la classe.
 
-## Cómo está hecho
+### Missioni
 
-HTML + canvas, todo el arte dibujado por código (`js/arte.js`, el mismo de Pampa Salvaje).
-La conexión es directa entre navegadores (WebRTC con [PeerJS](https://peerjs.com)) y el QR se genera con
-[qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator). Hace falta internet en todos los
-dispositivos; en algunas redes muy cerradas (de empresa o escuela) puede no conectar.
+- I tre capi della Trinacria · I nove capoluoghi · Templi, teatri e mosaici · Vulcani e montagne
+- Arabi e Normanni · Natura e lavoro · Esplorazione libera (32 luoghi)
 
-- `index.html` + `js/paseo.js`: la pantalla grande (la "sala").
-- `control.html` + `js/control.js`: el control en el celular.
-- `js/jugadores.js`: colores y datos compartidos.
+Sulla LIM: clic per la musica, **N** silenzio, **F** schermo intero, **M** missioni.
 
-Próxima etapa: batalla cooperativa por turnos, todos juntos contra una amenaza, con un rol por animal.
+## Come è fatto
+
+HTML + canvas, tutta la grafica è disegnata dal codice. La mappa usa i **confini ufficiali delle province**
+(dati ISTAT, da [openpolis/geojson-italy](https://github.com/openpolis/geojson-italy), licenza CC BY 4.0),
+trasformati in caselle da `tools/genera_mappa.py`.
+
+- `index.html` + `js/sicilia.js`: la LIM (mappa, schede, missioni).
+- `tablet.html` + `js/tablet.js`: il tablet di una squadra.
+- `js/luoghi.js`: luoghi, testi, domande e missioni (per aggiungere un luogo basta aggiungerlo qui).
+- `data/sicilia.js`: la mappa generata.
+
+La connessione è diretta tra i browser (WebRTC con [PeerJS](https://peerjs.com)); il QR usa
+[qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator). Serve internet su tutti i dispositivi:
+in alcune reti molto chiuse (per esempio quelle di certe scuole) la connessione potrebbe non funzionare.

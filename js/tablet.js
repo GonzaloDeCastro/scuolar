@@ -1,5 +1,5 @@
-// PAMPA SALVAJE - MODO PASEO: el control en el celular.
-// Se conecta a la pantalla grande (paseo.html) por PeerJS y le manda la dirección, los botones y los gestos.
+// ESPLORATORI DI SICILIA - il tablet di una squadra.
+// Si collega alla lavagna (index.html) con PeerJS: manda la direzione, i pulsanti, le risposte e i gesti.
 'use strict';
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@ if (!cid) { cid = Math.random().toString(36).slice(2) + Date.now().toString(36);
 const profile = (() => { try { return JSON.parse(localStorage.getItem('paseo-perfil')) || {}; } catch (e) { return {}; } })();
 let starter = PASEO.STARTERS.includes(profile.starter) ? profile.starter : 10;
 
-let code = (new URLSearchParams(location.search).get('sala') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+let code = (new URLSearchParams(location.search).get('stanza') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 let peer = null, conn = null, joined = false, wasIn = false, wantJoin = false, retryTimer = null;
 
 // ------------------------------------------------------------ conexión
@@ -20,19 +20,19 @@ function setNet(msg) { $('net').textContent = msg; $('net').style.display = msg 
 
 function connect() {
     clearTimeout(retryTimer);
-    if (typeof Peer === 'undefined') { $('loadingText').textContent = 'No se pudo cargar la conexión. ¿Hay internet?'; show('s-cargando'); return; }
-    if (!joined) { $('loadingText').textContent = 'Buscando la sala ' + code + '…'; show('s-cargando'); }
+    if (typeof Peer === 'undefined') { $('loadingText').textContent = 'Non riesco a collegarmi. C\'è internet?'; show('s-cargando'); return; }
+    if (!joined) { $('loadingText').textContent = 'Cerco la stanza ' + code + '…'; show('s-cargando'); }
     if (!peer || peer.destroyed) {
         peer = new Peer({ debug: 1 });
         peer.on('open', openConn);
         peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
         peer.on('error', e => {
             if (e.type === 'peer-unavailable') {
-                if (joined) { setNet('Se perdió la pantalla grande. Reconectando…'); retry(3000); }
-                else { $('codeError').textContent = 'No encuentro la sala ' + code + '. ¿Está abierta la pantalla?'; showCode(); }
+                if (joined) { setNet('Lavagna non trovata. Riprovo…'); retry(3000); }
+                else { $('codeError').textContent = 'Non trovo la stanza ' + code + '. La lavagna è accesa?'; showCode(); }
                 return;
             }
-            setNet('Problema de conexión. Reintentando…');
+            setNet('Problema di connessione. Riprovo…');
             if (peer) { peer.destroy(); peer = null; }
             retry(3000);
         });
@@ -45,7 +45,7 @@ function retry(ms) { clearTimeout(retryTimer); retryTimer = setTimeout(connect, 
 function openConn() {
     if (conn) { try { conn.close(); } catch (e) { /* nada */ } }
     const c = conn = peer.connect(PASEO.PREFIX + code, { reliable: true, serialization: 'json' });
-    const timeout = setTimeout(() => { if (!c.open && conn === c) { setNet('La pantalla no responde. Reintentando…'); retry(1000); } }, 9000);
+    const timeout = setTimeout(() => { if (!c.open && conn === c) { setNet('La lavagna non risponde. Riprovo…'); retry(1000); } }, 9000);
     c.on('open', () => {
         clearTimeout(timeout);
         setNet('');
@@ -54,7 +54,7 @@ function openConn() {
     c.on('data', onMessage);
     c.on('close', () => {
         if (conn !== c) return;
-        if (joined) { setNet('Se cortó. Reconectando…'); retry(1500); }
+        if (joined) { setNet('Connessione persa. Riprovo…'); retry(1500); }
     });
     c.on('error', () => {});
 }
@@ -68,27 +68,31 @@ function onMessage(d) {
         // si ya estaba jugando (o pidió entrar), entra directo con su perfil
         if (d.known || ((wantJoin || wasIn) && d.free > 0 && profile.name)) { join(); return; }
         if (d.free <= 0) { show('s-lleno'); return; }
-        $('freeText').textContent = d.free === 1 ? 'Queda 1 lugar' : `Quedan ${d.free} lugares`;
+        $('freeText').textContent = d.free === 1 ? 'Resta 1 posto' : `Restano ${d.free} posti`;
         showProfile();
         break;
     case 'welcome':
         joined = true; wasIn = true;
         PASEO_ME.slot = d.slot;
         setupPad(d);
-        show('s-mando');
+        showMission(d.missione);
+        scheda = null; show('s-mando');
         keepAwake();
         break;
     case 'full': joined = false; show('s-lleno'); break;
-    case 'msg': message(d.who, d.text); if (d.seen !== undefined) $('meSeen').textContent = `${d.seen}/10 animales vistos`; vibrate(d.who ? 30 : [40, 40, 40]); break;
+    case 'msg': message(d.who, d.text); vibrate(30); break;
+    case 'missione': showMission(d.missione); break;
+    case 'scheda': openScheda(d); break;
+    case 'esito': esito(d); break;
     case 'closed':
-        setNet('La pantalla grande se cerró. Esperando que vuelva…');
+        setNet('La lavagna si è chiusa. Aspetto che torni…');
         retry(4000);
         break;
     }
 }
 function join() {
     wantJoin = false;
-    send({ t: 'join', cid, name: profile.name || 'Guardián', starter });
+    send({ t: 'join', cid, name: profile.name || '', starter });
 }
 setInterval(() => { if (joined) send({ t: 'ping' }); }, 2000);
 
@@ -99,9 +103,9 @@ function showCode() {
 }
 $('codeGo').onclick = () => {
     const v = $('codeInput').value.toUpperCase().replace(/[^A-Z]/g, '');
-    if (v.length !== 4) { $('codeError').textContent = 'El código tiene 4 letras.'; return; }
+    if (v.length !== 4) { $('codeError').textContent = 'Il codice ha 4 lettere.'; return; }
     code = v; $('codeError').textContent = '';
-    history.replaceState(null, '', '?sala=' + code);
+    history.replaceState(null, '', '?stanza=' + code);
     connect();
 };
 $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('codeGo').onclick(); });
@@ -128,7 +132,7 @@ function showProfile() {
 }
 $('joinGo').onclick = () => {
     const name = $('nameInput').value.replace(/\s+/g, ' ').trim().slice(0, 12);
-    if (!name) { $('nameInput').focus(); $('nameInput').placeholder = '¡Poné tu nombre!'; return; }
+    if (!name) { $('nameInput').focus(); $('nameInput').placeholder = 'Scrivete un nome!'; return; }
     profile.name = name; profile.starter = starter;
     localStorage.setItem('paseo-perfil', JSON.stringify(profile));
     if (conn && conn.open) join();
@@ -142,9 +146,10 @@ function setupPad(d) {
     const col = PASEO.COLORS[d.slot];
     $('top').style.setProperty('--c', col.css);
     $('meColor').style.setProperty('--c', col.css);
-    $('meColor').textContent = col.name;
+    $('meColor').textContent = 'Squadra ' + col.name;
     $('meName').textContent = d.name;
-    $('meSeen').textContent = `${d.seen || 0}/10 animales vistos`;
+    $('meSeen').textContent = `⭐ ${d.stamps || 0} timbri della squadra`;
+    document.documentElement.style.setProperty('--c', col.css);
     const c = $('meCanvas').getContext('2d');
     c.clearRect(0, 0, 64, 80);
     c.drawImage(charSprite('p' + d.slot, 0, 0), 0, 0);
@@ -160,6 +165,71 @@ function message(who, text) {
     clearTimeout(msgTimer);
     msgTimer = setTimeout(() => m.classList.remove('new'), 900);
 }
+
+// missione della classe
+function showMission(m) {
+    const box = $('mis');
+    if (!m) { box.style.display = 'none'; return; }
+    box.style.display = 'block';
+    box.innerHTML = '';
+    const t = document.createElement('div');
+    t.textContent = `${m.icona} ${m.titolo} · ${m.fatti}/${m.totale}`;
+    const bar = document.createElement('div'); bar.className = 'bar';
+    const i = document.createElement('i'); i.style.width = (100 * m.fatti / Math.max(1, m.totale)) + '%';
+    bar.appendChild(i); box.appendChild(t); box.appendChild(bar);
+}
+
+// scheda di un luogo: si legge con calma, nessun limite di tempo
+let scheda = null;
+function openScheda(d) {
+    scheda = d;
+    setDir(-1);
+    $('scNome').textContent = d.nome;
+    $('scTimbro').textContent = d.timbrato ? '⭐' : (d.missione ? '🎯' : '');
+    $('scTesto').textContent = d.testo;
+    $('scDomanda').textContent = '❓ ' + d.domanda;
+    $('scAiuto').textContent = ''; $('scAiuto').className = '';
+    const box = $('scRisposte'); box.innerHTML = '';
+    d.risposte.forEach((r, k) => {
+        const b = document.createElement('button');
+        b.textContent = r;
+        b.onclick = () => { if (b.classList.contains('no') || scheda.done) return; send({ t: 'risposta', id: d.id, k }); vibrate(15); };
+        box.appendChild(b);
+    });
+    const tr = $('scTraghetti'); tr.innerHTML = '';
+    (d.traghetti || []).forEach(t => {
+        const b = document.createElement('button');
+        b.textContent = '⛴ Traghetto per ' + t.nome;
+        b.onclick = () => { send({ t: 'traghetto', dest: t.id }); closeScheda(false); };
+        tr.appendChild(b);
+    });
+    show('s-scheda');
+    $('s-scheda').scrollTop = 0;
+    vibrate([30, 40, 30]);
+}
+function esito(d) {
+    if (!scheda) return;
+    const btns = $('scRisposte').querySelectorAll('button');
+    if (d.ok) {
+        scheda.done = true;
+        btns[d.k].classList.add('si');
+        $('scAiuto').className = 'bene';
+        $('scAiuto').textContent = d.nuovo ? '🎉 Giusto! Avete conquistato il timbro!' : '🎉 Giusto!';
+        if (d.stamps !== undefined) $('meSeen').textContent = `⭐ ${d.stamps} timbri della squadra`;
+        vibrate([40, 60, 40, 60, 80]);
+    } else {
+        btns[d.k].classList.add('no');
+        $('scAiuto').className = 'male';
+        $('scAiuto').textContent = '🤔 Non è questa. ' + d.aiuto + ' Riprovate!';
+        vibrate(60);
+    }
+}
+function closeScheda(notify = true) {
+    if (notify) send({ t: 'chiudi' });
+    scheda = null;
+    show('s-mando');
+}
+$('scChiudi').onclick = () => closeScheda(true);
 
 // emotes
 PASEO.EMOTES.forEach((e, i) => {
@@ -213,7 +283,7 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) btnB.addE
 const KEYDIR = { ArrowDown: 0, ArrowUp: 1, ArrowLeft: 2, ArrowRight: 3 };
 const downKeys = [];
 addEventListener('keydown', e => {
-    if (!joined || e.repeat) return;
+    if (!joined || e.repeat || scheda) return;
     if (e.key in KEYDIR) { downKeys.push(KEYDIR[e.key]); setDir(KEYDIR[e.key]); e.preventDefault(); }
     else if (e.key === 'x' || e.key === ' ') send({ t: 'a' });
     else if (e.key === 'z') send({ t: 'run', on: true });

@@ -112,6 +112,18 @@ const Snd = (() => {
             const pb = pattern(['C', 'C', 'G', 'G', 'Dm', 'E', 'Am', 'Am'], b, picking, bomboRows);
             return { rowDur: 6 * 2.5 / 75, patterns: [pa, pb], order: [0, 1, 0, 1] };
         })(),
+        // tarantella originale (6/8, veloce): mandolino pizzicato, chitarra e basso
+        tarantella: (() => {
+            const picking = [0, 1, 2, 0, 1, 2];
+            const bomboRows = { 0: 56, 3: 40 };
+            const a = 'A4 - A4 C5 B4 A4  E4 - E4 E4 - -  B4 - B4 D5 C5 B4  E4 - - E4 - -  ' +
+                      'A4 - A4 C5 B4 A4  C5 B4 A4 G#4 A4 B4  E5 D5 C5 B4 C5 D5  A4 - - - - -';
+            const b = 'D5 - D5 F5 E5 D5  A4 - A4 A4 - -  C5 - C5 E5 D5 C5  A4 - - A4 - -  ' +
+                      'B4 - B4 D5 C5 B4  G#4 A4 B4 C5 D5 E5  C5 B4 A4 G#4 B4 G#4  A4 - - - - -';
+            const pa = pattern(['Am', 'Am', 'E', 'E', 'Am', 'Am', 'E', 'Am'], a, picking, bomboRows, 50);
+            const pb = pattern(['Dm', 'Dm', 'Am', 'Am', 'E', 'E', 'E', 'Am'], b, picking, bomboRows, 50);
+            return { rowDur: 6 * 2.5 / 96, patterns: [pa, pb], order: [0, 0, 1, 0] };
+        })(),
         malambo: (() => {
             const picking = [0, 1, 2, 1, 2, 1];
             const bomboRows = { 0: 64, 1: 28, 2: 36, 3: 56, 4: 28, 5: 44 };
