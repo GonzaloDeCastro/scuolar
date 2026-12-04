@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#24304e">
+<title>Pampa Salvaje · Control</title>
+<style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; background: linear-gradient(#24304e, #141a2e); color: #fff;
+        font-family: "Trebuchet MS", "Segoe UI", Verdana, sans-serif; overflow: hidden;
+        -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+    .screen { display: none; position: fixed; inset: 0; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+        flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+    .screen.on { display: flex; }
+    h1 { margin: 0; font-size: 34px; font-weight: 900; letter-spacing: 1px; color: #ffd84a;
+        text-shadow: 0 3px 0 #2b1d2a, 0 0 2px #2b1d2a; }
+    h1 small { display: block; font-size: 17px; color: #ff8a7a; letter-spacing: 3px; }
+    .card { background: #faf4e2; color: #3a2a20; border: 4px solid #8c5c38; border-radius: 18px; padding: 16px; width: min(100%, 420px); }
+    .card p { margin: 6px 0; font-weight: bold; }
+    input[type=text] { width: 100%; font: bold 24px inherit; font-family: inherit; padding: 10px 12px; border-radius: 12px;
+        border: 3px solid #8c5c38; background: #fff; color: #2b1d2a; text-align: center; -webkit-user-select: text; user-select: text; }
+    #codeInput { text-transform: uppercase; letter-spacing: 8px; font-size: 32px; }
+    .btn { font: 900 24px inherit; font-family: inherit; padding: 14px 26px; border-radius: 16px; border: 4px solid #2b1d2a;
+        background: #ce343c; color: #fff; box-shadow: 0 5px 0 #2b1d2a; cursor: pointer; }
+    .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #2b1d2a; }
+    .btn.gris { background: #5a6080; }
+    .pets { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }
+    .pet { flex: 1; border: 4px solid #d8c8a8; border-radius: 14px; background: #fff; padding: 6px 4px 8px; font-weight: 900; color: #3a2a20; }
+    .pet canvas { width: 72px; height: 72px; display: block; margin: 0 auto; }
+    .pet.sel { border-color: #ce343c; background: #ffe8d8; }
+    .muted { color: #c8d0e8; font-size: 15px; }
+    .spin { width: 46px; height: 46px; border: 6px solid rgba(255,255,255,0.2); border-top-color: #ffd84a; border-radius: 50%; animation: g 0.9s linear infinite; }
+    @keyframes g { to { transform: rotate(360deg); } }
+
+    /* ---- mando ---- */
+    #s-mando { justify-content: space-between; gap: 10px; }
+    .top { width: 100%; display: flex; align-items: center; gap: 10px; background: rgba(24,28,52,0.9); border: 3px solid var(--c, #fff);
+        border-radius: 16px; padding: 6px 12px; }
+    .top canvas { width: 48px; height: 60px; }
+    .top .who { flex: 1; text-align: left; }
+    .top .who b { font-size: 22px; display: block; }
+    .top .who span { font-size: 14px; color: #c8d0e8; }
+    .chip { background: var(--c, #fff); border: 2px solid #2b1d2a; border-radius: 10px; padding: 2px 8px; font-weight: 900; font-size: 14px; color: #fff; text-shadow: 0 1px 0 #2b1d2a; }
+    #msg { width: 100%; min-height: 64px; background: #faf4e2; color: #3a2a20; border: 3px solid #8c5c38; border-radius: 14px;
+        padding: 8px 12px; font-weight: bold; font-size: 17px; text-align: left; display: flex; flex-direction: column; justify-content: center;
+        transition: background 0.3s; }
+    #msg.new { background: #fff2a8; }
+    #msg em { font-style: normal; color: #ce343c; font-size: 14px; }
+    .emotes { width: 100%; display: flex; gap: 6px; justify-content: space-between; }
+    .emotes button { flex: 1; min-width: 0; font-size: 24px; padding: 8px 0; border-radius: 12px; border: 3px solid #2b1d2a; background: #faf4e2; box-shadow: 0 3px 0 #2b1d2a; }
+    .emotes button:last-child { font-size: 14px; font-weight: 900; color: #ce343c; font-family: inherit; }
+    .emotes button:active { transform: translateY(3px); box-shadow: none; }
+    .controls { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 1; max-height: 300px; }
+    #pad { position: relative; width: min(56vw, 250px); aspect-ratio: 1; border-radius: 50%; touch-action: none;
+        background: radial-gradient(circle, #3a4466 0 30%, #2a3250 31% 100%); border: 4px solid #2b1d2a; box-shadow: 0 6px 0 #0c1020, inset 0 0 0 4px rgba(255,255,255,0.08); }
+    #pad .ar { position: absolute; width: 0; height: 0; border: 22px solid transparent; opacity: 0.85; }
+    #pad .ar.on { filter: drop-shadow(0 0 8px #ffd84a); }
+    #pad .u { left: 50%; top: 8%; transform: translateX(-50%); border-bottom: 30px solid #e8e8f4; border-top: 0; }
+    #pad .d { left: 50%; bottom: 8%; transform: translateX(-50%); border-top: 30px solid #e8e8f4; border-bottom: 0; }
+    #pad .l { top: 50%; left: 8%; transform: translateY(-50%); border-right: 30px solid #e8e8f4; border-left: 0; }
+    #pad .r { top: 50%; right: 8%; transform: translateY(-50%); border-left: 30px solid #e8e8f4; border-right: 0; }
+    #pad .ar.on.u { border-bottom-color: #ffd84a; } #pad .ar.on.d { border-top-color: #ffd84a; }
+    #pad .ar.on.l { border-right-color: #ffd84a; } #pad .ar.on.r { border-left-color: #ffd84a; }
+    #knob { position: absolute; left: 50%; top: 50%; width: 32%; height: 32%; margin: -16% 0 0 -16%; border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #fff, #b8bccc); border: 3px solid #2b1d2a; pointer-events: none; transition: transform 0.06s; }
+    .ab { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+    .round { width: min(26vw, 104px); aspect-ratio: 1; border-radius: 50%; border: 4px solid #2b1d2a; font: 900 17px inherit; font-family: inherit;
+        color: #fff; box-shadow: 0 6px 0 #0c1020; touch-action: none; text-shadow: 0 2px 0 #2b1d2a; }
+    .round big { display: block; font-size: 30px; }
+    #btnA { background: #ce343c; }
+    #btnB { background: #3a78c0; }
+    .round.on { transform: translateY(5px); box-shadow: 0 1px 0 #0c1020; filter: brightness(1.15); }
+    #net { position: fixed; top: 0; left: 0; right: 0; background: #a83232; color: #fff; font-weight: bold; padding: 6px; font-size: 14px; display: none; text-align: center; }
+    @media (orientation: landscape) and (max-height: 500px) {
+        #s-mando { flex-direction: row; flex-wrap: wrap; align-content: space-between; }
+        .top, #msg { width: calc(50% - 6px); }
+        .emotes { order: 3; }
+        .controls { order: 4; max-height: none; }
+        #pad { width: min(40vh, 220px); }
+    }
+</style>
+</head>
+<body>
+<div id="net"></div>
+
+<section class="screen" id="s-cargando">
+    <h1>PAMPA<small>SALVAJE</small></h1>
+    <div class="spin"></div>
+    <p id="loadingText">Buscando la sala…</p>
+</section>
+
+<section class="screen" id="s-codigo">
+    <h1>PAMPA<small>SALVAJE</small></h1>
+    <div class="card">
+        <p>Escribí el código que aparece en la pantalla grande</p>
+        <input type="text" id="codeInput" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <p id="codeError" style="color:#ce343c; min-height: 1.2em;"></p>
+        <button class="btn" id="codeGo">Entrar</button>
+    </div>
+</section>
+
+<section class="screen" id="s-perfil">
+    <h1>PAMPA<small>SALVAJE</small></h1>
+    <div class="card">
+        <p>¿Cómo te llamás?</p>
+        <input type="text" id="nameInput" maxlength="12" autocomplete="off" placeholder="Tu nombre">
+        <p style="margin-top:14px">Elegí tu compañero</p>
+        <div class="pets" id="pets"></div>
+    </div>
+    <button class="btn" id="joinGo">¡A pasear!</button>
+    <p class="muted" id="freeText"></p>
+</section>
+
+<section class="screen" id="s-lleno">
+    <h1>PAMPA<small>SALVAJE</small></h1>
+    <div class="card"><p>La sala está llena (4 de 4).</p><p class="muted" style="color:#8c5c38">Cuando alguien salga vas a poder entrar.</p></div>
+    <button class="btn gris" id="fullRetry">Probar de nuevo</button>
+</section>
+
+<section class="screen" id="s-mando">
+    <div class="top" id="top">
+        <canvas id="meCanvas" width="64" height="80"></canvas>
+        <div class="who"><b id="meName">—</b><span id="meSeen">0/10 animales vistos</span></div>
+        <span class="chip" id="meColor">—</span>
+    </div>
+    <div id="msg"><span>Movete con el círculo. <b>Hablar</b>: charlar con la gente. Mantené <b>Correr</b> para ir más rápido.</span></div>
+    <div class="emotes" id="emotes"></div>
+    <div class="controls">
+        <div id="pad"><div class="ar u"></div><div class="ar d"></div><div class="ar l"></div><div class="ar r"></div><div id="knob"></div></div>
+        <div class="ab">
+            <button class="round" id="btnA"><big>A</big>Hablar</button>
+            <button class="round" id="btnB"><big>B</big>Correr</button>
+        </div>
+    </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="js/arte.js"></script>
+<script src="js/jugadores.js"></script>
+<script src="js/control.js"></script>
+</body>
+</html>
